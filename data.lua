@@ -9,5 +9,12 @@ data:extend{
         small_icon_size = 64,
         toggleable = true,
         order = "b[blueprints]-f[factory-footprints]"
+    },
+    {
+        type = "custom-input",
+        name = "factory-footprints-toggle-input",
+        key_sequence = "CONTROL + SHIFT + P",
+        action = "lua",
+        order = "b[blueprints]-f[factory-footprints]"
     }
 }
