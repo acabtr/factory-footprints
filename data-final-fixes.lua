@@ -1,0 +1,1 @@
+-- Intentionally empty: runtime overlays must not change entity prototypes.

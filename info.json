@@ -1,0 +1,9 @@
+{
+    "name": "factory-footprints",
+    "version": "0.1.0",
+    "title": "Factory Footprints",
+    "author": "Factory Footprints contributors",
+    "factorio_version": "2.0",
+    "dependencies": ["base >= 2.0.0"],
+    "description": "Toggle local footprint outlines for nearby production buildings."
+}
