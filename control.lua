@@ -43,7 +43,12 @@ local BASE_RENDERING = {
     time_to_live = REFRESH_TICKS + 5
 }
 
+local BELT_VISUALIZER_COLOR = {r = 1, g = 1, b = 0, a = 0.58}
+local BELT_VISUALIZER_LANE_OFFSET = 15 / 64
 local PIPE_VISUALIZER_DEFAULT_COLOR = {r = 0.4, g = 0.4, b = 0.4, a = 0.72}
+local GHOST_COLOR = {r = 0.18, g = 0.82, b = 1, a = 0.62}
+local GHOST_DASH_LENGTH = 0.12
+local GHOST_GAP_LENGTH = 0.1
 local refresh_player_overlays
 
 local function init_storage()
@@ -94,6 +99,18 @@ local function entity_footprint_type(entity)
     end
 
     return entity.type
+end
+
+local function entity_is_ghost(entity)
+    return entity.type == "entity-ghost"
+end
+
+local function ghost_color(entity, color)
+    if entity_is_ghost(entity) then
+        return GHOST_COLOR
+    end
+
+    return color
 end
 
 local function entity_center(entity)
@@ -147,6 +164,7 @@ local function render_options(player, entity)
     return {
         surface = entity.surface,
         players = {player},
+        is_ghost = entity_is_ghost(entity),
         draw_on_ground = BASE_RENDERING.draw_on_ground,
         time_to_live = BASE_RENDERING.time_to_live
     }
@@ -158,6 +176,7 @@ local function draw_arrowhead(objects, player, entity, tip, direction, size, col
     local base = add_position(tip, unit, -size)
     local half_width = size * 0.42
     local options = render_options(player, entity)
+    local arrow_color = ghost_color(entity, color)
 
     push(objects, rendering.draw_polygon{
         surface = options.surface,
@@ -166,62 +185,24 @@ local function draw_arrowhead(objects, player, entity, tip, direction, size, col
             add_position(base, side, half_width),
             add_position(base, side, -half_width)
         },
-        color = color,
+        color = arrow_color,
         players = options.players,
         draw_on_ground = options.draw_on_ground,
         time_to_live = options.time_to_live
     })
 end
 
-local function draw_corner_brackets(objects, player, entity, center, radius, color)
-    local length = radius * 0.45
-    local options = render_options(player, entity)
-    local corners = {
-        {x = -1, y = -1},
-        {x = 1, y = -1},
-        {x = -1, y = 1},
-        {x = 1, y = 1}
-    }
-
-    for _, corner in pairs(corners) do
-        local x = center.x + corner.x * radius
-        local y = center.y + corner.y * radius
-        local x_inner = x - corner.x * length
-        local y_inner = y - corner.y * length
-
-        push(objects, rendering.draw_line{
-            surface = options.surface,
-            from = {x = x, y = y},
-            to = {x = x_inner, y = y},
-            color = color,
-            width = 2,
-            players = options.players,
-            draw_on_ground = options.draw_on_ground,
-            time_to_live = options.time_to_live
-        })
-        push(objects, rendering.draw_line{
-            surface = options.surface,
-            from = {x = x, y = y},
-            to = {x = x, y = y_inner},
-            color = color,
-            width = 2,
-            players = options.players,
-            draw_on_ground = options.draw_on_ground,
-            time_to_live = options.time_to_live
-        })
-    end
-end
-
 local function draw_footprint(objects, player, entity)
     local box = entity.bounding_box
     local options = render_options(player, entity)
+    local color = ghost_color(entity, {r = 1, g = 0.12, b = 0.1, a = 0.72})
 
     push(objects, rendering.draw_rectangle{
         surface = options.surface,
         left_top = box.left_top,
         right_bottom = box.right_bottom,
-        color = {r = 1, g = 0.12, b = 0.1, a = 0.72},
-        width = 3,
+        color = color,
+        width = options.is_ghost and 2 or 3,
         filled = false,
         players = options.players,
         draw_on_ground = options.draw_on_ground,
@@ -234,34 +215,29 @@ local function draw_belt_icon(objects, player, entity)
     local forward = direction_vector(entity)
     local side = perpendicular(forward)
     local options = render_options(player, entity)
-    local color = {r = 1, g = 0.86, b = 0.04, a = 0.7}
+    local color = ghost_color(entity, BELT_VISUALIZER_COLOR)
 
-    push(objects, rendering.draw_line{
-        surface = options.surface,
-        from = add_position(center, forward, -0.34),
-        to = add_position(center, forward, 0.3),
-        color = color,
-        width = 3,
-        players = options.players,
-        draw_on_ground = options.draw_on_ground,
-        time_to_live = options.time_to_live
-    })
-    push(objects, rendering.draw_line{
-        surface = options.surface,
-        from = add_position(add_position(center, side, -0.25), forward, -0.22),
-        to = add_position(add_position(center, side, 0.25), forward, -0.22),
-        color = {r = 0.35, g = 0.25, b = 0.16, a = 0.55},
-        width = 2,
-        players = options.players,
-        draw_on_ground = options.draw_on_ground,
-        time_to_live = options.time_to_live
-    })
-    draw_arrowhead(objects, player, entity, add_position(center, forward, 0.43), forward, 0.34, color)
+    for _, lane_sign in pairs{-1, 1} do
+        local lane_center = add_position(center, side, lane_sign * BELT_VISUALIZER_LANE_OFFSET)
+
+        push(objects, rendering.draw_line{
+            surface = options.surface,
+            from = add_position(lane_center, forward, -0.5),
+            to = add_position(lane_center, forward, 0.5),
+            color = color,
+            width = 2,
+            dash_length = options.is_ghost and GHOST_DASH_LENGTH or nil,
+            gap_length = options.is_ghost and GHOST_GAP_LENGTH or nil,
+            players = options.players,
+            draw_on_ground = options.draw_on_ground,
+            time_to_live = options.time_to_live
+        })
+    end
 end
 
 local function pipe_visualizer_color(entity)
     if entity.type == "entity-ghost" or not entity.fluidbox then
-        return PIPE_VISUALIZER_DEFAULT_COLOR
+        return ghost_color(entity, PIPE_VISUALIZER_DEFAULT_COLOR)
     end
 
     for i = 1, #entity.fluidbox do
@@ -282,6 +258,8 @@ local function draw_pipe_segment(objects, options, center, direction, color)
         to = add_position(center, direction, 0.48),
         color = {r = color.r, g = color.g, b = color.b, a = 0.22},
         width = 7,
+        dash_length = options.is_ghost and GHOST_DASH_LENGTH or nil,
+        gap_length = options.is_ghost and GHOST_GAP_LENGTH or nil,
         players = options.players,
         draw_on_ground = options.draw_on_ground,
         time_to_live = options.time_to_live
@@ -292,6 +270,8 @@ local function draw_pipe_segment(objects, options, center, direction, color)
         to = add_position(center, direction, 0.48),
         color = color,
         width = 3,
+        dash_length = options.is_ghost and GHOST_DASH_LENGTH or nil,
+        gap_length = options.is_ghost and GHOST_GAP_LENGTH or nil,
         players = options.players,
         draw_on_ground = options.draw_on_ground,
         time_to_live = options.time_to_live
@@ -346,7 +326,7 @@ end
 local function draw_power_pole_icon(objects, player, entity)
     local center = entity_center(entity)
     local options = render_options(player, entity)
-    local color = {r = 1, g = 0.62, b = 0.02, a = 0.68}
+    local color = ghost_color(entity, {r = 1, g = 0.62, b = 0.02, a = 0.68})
 
     push(objects, rendering.draw_line{
         surface = options.surface,
@@ -354,6 +334,8 @@ local function draw_power_pole_icon(objects, player, entity)
         to = {x = center.x, y = center.y - 0.42},
         color = color,
         width = 3,
+        dash_length = options.is_ghost and GHOST_DASH_LENGTH or nil,
+        gap_length = options.is_ghost and GHOST_GAP_LENGTH or nil,
         players = options.players,
         draw_on_ground = options.draw_on_ground,
         time_to_live = options.time_to_live
@@ -364,6 +346,8 @@ local function draw_power_pole_icon(objects, player, entity)
         to = {x = center.x + 0.34, y = center.y - 0.18},
         color = color,
         width = 2,
+        dash_length = options.is_ghost and GHOST_DASH_LENGTH or nil,
+        gap_length = options.is_ghost and GHOST_GAP_LENGTH or nil,
         players = options.players,
         draw_on_ground = options.draw_on_ground,
         time_to_live = options.time_to_live
@@ -371,7 +355,7 @@ local function draw_power_pole_icon(objects, player, entity)
     push(objects, rendering.draw_circle{
         surface = options.surface,
         target = {x = center.x, y = center.y - 0.18},
-        color = {r = 1, g = 0.95, b = 0.72, a = 0.65},
+        color = ghost_color(entity, {r = 1, g = 0.95, b = 0.72, a = 0.65}),
         radius = 0.1,
         width = 1,
         filled = false,
@@ -386,7 +370,7 @@ local function inserter_pickup_position(entity)
         return entity.pickup_position
     end
 
-    return add_position(entity_center(entity), direction_vector(entity), -1.2)
+    return add_position(entity_center(entity), direction_vector(entity), 1.2)
 end
 
 local function inserter_drop_position(entity)
@@ -394,33 +378,33 @@ local function inserter_drop_position(entity)
         return entity.drop_position
     end
 
-    return add_position(entity_center(entity), direction_vector(entity), 1.2)
+    return add_position(entity_center(entity), direction_vector(entity), -1.2)
 end
 
 local function draw_inserter_icon(objects, player, entity)
     local pickup = inserter_pickup_position(entity)
     local drop = inserter_drop_position(entity)
     local vector = normalize({x = drop.x - pickup.x, y = drop.y - pickup.y})
+    local center = entity_center(entity)
+    local from = add_position(center, vector, -0.36)
+    local to = add_position(center, vector, 0.3)
     local options = render_options(player, entity)
-    local color = {r = 1, g = 0.88, b = 0.02, a = 0.72}
+    local color = ghost_color(entity, {r = 1, g = 0.88, b = 0.02, a = 0.68})
 
     push(objects, rendering.draw_line{
         surface = options.surface,
-        from = pickup,
-        to = drop,
+        from = from,
+        to = to,
         color = color,
-        width = 3,
-        gap_length = 0.16,
-        dash_length = 0.24,
+        width = 2,
+        dash_length = options.is_ghost and GHOST_DASH_LENGTH or nil,
+        gap_length = options.is_ghost and GHOST_GAP_LENGTH or nil,
         players = options.players,
         draw_on_ground = options.draw_on_ground,
         time_to_live = options.time_to_live
     })
 
-    draw_arrowhead(objects, player, entity, add_position(pickup, vector, 0.65), vector, 0.32, color)
-    draw_arrowhead(objects, player, entity, add_position(drop, vector, -0.32), vector, 0.32, color)
-    draw_corner_brackets(objects, player, entity, pickup, 0.34, {r = 1, g = 1, b = 1, a = 0.65})
-    draw_corner_brackets(objects, player, entity, drop, 0.34, {r = 0.08, g = 0.95, b = 0.12, a = 0.68})
+    draw_arrowhead(objects, player, entity, add_position(center, vector, 0.42), vector, 0.3, color)
 end
 
 local function draw_icon(objects, player, entity)

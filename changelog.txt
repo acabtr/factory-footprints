@@ -10,5 +10,7 @@ Date: 2026-05-30
     - Added runtime glyphs for belts, inserters, pipes, and power poles.
     - Added a default Ctrl + Shift + P keyboard shortcut for the toggle, rebindable in Controls.
     - Lightened overlay strokes and matched pipe glyphs more closely to Pipe Visualizer.
+    - Matched belt glyphs more closely to Belt Visualizer lane-line highlights.
+    - Added distinct cyan ghost styling for all supported footprint and glyph overlays.
     - Made the footprint shortcut explicitly available for each player.
     - Draws runtime overlays without replacing entities or changing prototype graphics.

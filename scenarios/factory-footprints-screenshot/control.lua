@@ -1,5 +1,9 @@
 local SCREENSHOT_PATH = "factory-footprints-scenario.png"
-local SETUP_AREA = {{-18, -12}, {18, 12}}
+local SETUP_AREA = {{-24, -16}, {24, 16}}
+
+local function entity_exists(name)
+    return prototypes.entity[name] ~= nil
+end
 
 local function clear_area(surface)
     for _, entity in pairs(surface.find_entities_filtered{area = SETUP_AREA}) do
@@ -21,6 +25,10 @@ local function clear_area(surface)
 end
 
 local function create_entity(surface, name, position, direction)
+    if not entity_exists(name) then
+        return nil
+    end
+
     return surface.create_entity{
         name = name,
         position = position,
@@ -30,34 +38,132 @@ local function create_entity(surface, name, position, direction)
     }
 end
 
-local function build_layout(surface)
-    clear_area(surface)
+local function create_first_available_entity(surface, names, position, direction)
+    for _, name in pairs(names) do
+        local entity = create_entity(surface, name, position, direction)
+        if entity then
+            return entity
+        end
+    end
+end
 
-    create_entity(surface, "assembling-machine-1", {-5, -1})
-    create_entity(surface, "stone-furnace", {-1, -1})
-    create_entity(surface, "lab", {3, -1})
-    create_entity(surface, "electric-mining-drill", {7, -1})
-
-    local belt_positions = {-7, -6, -5, -4, -1, 0, 2, 3, 5, 6, 7}
-    for _, x in pairs(belt_positions) do
-        create_entity(surface, "transport-belt", {x, 4}, defines.direction.east)
+local function create_underground_belt(surface, position, direction, belt_to_ground_type)
+    if not entity_exists("underground-belt") then
+        return nil
     end
 
-    create_entity(surface, "splitter", {-2, 4}, defines.direction.east)
-    create_entity(surface, "underground-belt", {1, 4}, defines.direction.east)
-    create_entity(surface, "underground-belt", {4, 4}, defines.direction.east)
-    create_entity(surface, "burner-inserter", {-5, 2}, defines.direction.south)
-    create_entity(surface, "pipe", {7, 2})
-    create_entity(surface, "pipe-to-ground", {9, 2}, defines.direction.east)
-    create_entity(surface, "small-electric-pole", {0, 2})
+    return surface.create_entity{
+        name = "underground-belt",
+        position = position,
+        direction = direction,
+        type = belt_to_ground_type,
+        force = "player",
+        raise_built = true
+    }
+end
 
-    surface.create_entity{
+local function create_ghost(surface, name, position, direction)
+    if not entity_exists(name) then
+        return nil
+    end
+
+    return surface.create_entity{
         name = "entity-ghost",
-        inner_name = "assembling-machine-2",
-        position = {-9, -1},
+        inner_name = name,
+        position = position,
+        direction = direction,
         force = "player",
         expires = false
     }
+end
+
+local function build_layout(surface)
+    clear_area(surface)
+
+    create_first_available_entity(surface, {
+        "research-center-mk01",
+        "genlab-mk01",
+        "lab"
+    }, {-8, -2})
+
+    create_first_available_entity(surface, {
+        "genlab-mk01",
+        "prandium-lab-mk01",
+        "assembling-machine-2",
+        "assembling-machine-1"
+    }, {8, -1})
+
+    create_first_available_entity(surface, {
+        "assembling-machine-2",
+        "assembling-machine-1",
+        "stone-furnace"
+    }, {-17, 0})
+
+    for _, x in pairs{-18, -17, -16, -15, -14, -13, -12, -11, -10} do
+        create_entity(surface, "transport-belt", {x, 6}, defines.direction.east)
+    end
+
+    create_underground_belt(surface, {-9, 6}, defines.direction.east, "input")
+    create_underground_belt(surface, {-6, 6}, defines.direction.east, "output")
+
+    for _, x in pairs{-5, -4, -3, -2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12} do
+        create_entity(surface, "transport-belt", {x, 6}, defines.direction.east)
+    end
+
+    create_entity(surface, "splitter", {0, 6}, defines.direction.east)
+
+    for _, x in pairs{-17, -14, -10, -8, -4, 5, 8, 11} do
+        create_entity(surface, "fast-inserter", {x, 5}, defines.direction.north)
+    end
+
+    for _, x in pairs{-2, -1, 0} do
+        create_entity(surface, "pipe", {x, -7})
+    end
+
+    create_entity(surface, "pipe-to-ground", {1, -7}, defines.direction.east)
+    create_entity(surface, "pipe-to-ground", {5, -7}, defines.direction.west)
+
+    for _, x in pairs{6, 7, 8, 9, 10, 11} do
+        create_entity(surface, "pipe", {x, -7})
+    end
+
+    create_entity(surface, "pipe-to-ground", {12, -7}, defines.direction.east)
+    create_entity(surface, "pipe-to-ground", {12, -2}, defines.direction.north)
+    create_entity(surface, "small-electric-pole", {-13, 2})
+    create_entity(surface, "small-electric-pole", {-3, 2})
+    create_entity(surface, "medium-electric-pole", {10, 3})
+
+    create_ghost(surface, "assembling-machine-2", {-10, 10})
+
+    for _, x in pairs{-5, -4, -3} do
+        create_ghost(surface, "transport-belt", {x, 10}, defines.direction.east)
+    end
+
+    create_ghost(surface, "splitter", {-1, 10}, defines.direction.east)
+    create_ghost(surface, "transport-belt", {1, 10}, defines.direction.east)
+    create_ghost(surface, "transport-belt", {2, 10}, defines.direction.east)
+    create_ghost(surface, "underground-belt", {4, 10}, defines.direction.east)
+    create_ghost(surface, "underground-belt", {8, 10}, defines.direction.east)
+    create_ghost(surface, "transport-belt", {9, 10}, defines.direction.east)
+
+    for _, y in pairs{7, 8, 9, 10} do
+        create_ghost(surface, "transport-belt", {13, y}, defines.direction.south)
+    end
+
+    create_ghost(surface, "fast-inserter", {-8, 9}, defines.direction.north)
+    create_ghost(surface, "fast-inserter", {-6, 10}, defines.direction.east)
+    create_ghost(surface, "fast-inserter", {11, 10}, defines.direction.west)
+    create_ghost(surface, "long-handed-inserter", {13, 7}, defines.direction.south)
+
+    create_ghost(surface, "pipe", {-17, -8})
+    create_ghost(surface, "pipe-to-ground", {-16, -8}, defines.direction.east)
+    create_ghost(surface, "pipe-to-ground", {-12, -8}, defines.direction.west)
+    create_ghost(surface, "pipe", {-11, -8})
+    create_ghost(surface, "pipe-to-ground", {15, -3}, defines.direction.south)
+    create_ghost(surface, "pipe-to-ground", {15, 1}, defines.direction.north)
+
+    create_ghost(surface, "small-electric-pole", {-17, -4})
+    create_ghost(surface, "medium-electric-pole", {-14, -4})
 end
 
 local function enable_footprints(player)
@@ -75,7 +181,7 @@ local function setup_player(player)
 
     build_layout(surface)
 
-    player.teleport({0, 0}, surface)
+    player.teleport({-2, 1}, surface)
     if player.character then
         player.character.destructible = false
     end
@@ -96,9 +202,9 @@ local function take_screenshot()
 
     game.take_screenshot{
         player = player,
-        position = {0, 0},
+        position = {-2, 1},
         resolution = {1600, 900},
-        zoom = 1,
+        zoom = 0.8,
         show_gui = false,
         show_entity_info = true,
         anti_alias = true,

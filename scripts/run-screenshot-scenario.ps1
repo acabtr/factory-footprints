@@ -93,7 +93,12 @@ $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
 
 while ((Get-Date) -lt $deadline) {
     if (Test-Path -LiteralPath $scriptOutputPath) {
-        break
+        $firstLength = (Get-Item -LiteralPath $scriptOutputPath).Length
+        Start-Sleep -Milliseconds 500
+        $secondLength = (Get-Item -LiteralPath $scriptOutputPath).Length
+        if ($firstLength -gt 0 -and $secondLength -eq $firstLength) {
+            break
+        }
     }
 
     if ($process.HasExited) {
@@ -103,7 +108,7 @@ while ((Get-Date) -lt $deadline) {
     Start-Sleep -Milliseconds 500
 }
 
-if (-not (Test-Path -LiteralPath $scriptOutputPath)) {
+if ((-not (Test-Path -LiteralPath $scriptOutputPath)) -or (Get-Item -LiteralPath $scriptOutputPath).Length -eq 0) {
     throw "Timed out waiting for screenshot '$scriptOutputPath'."
 }
 
