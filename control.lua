@@ -45,11 +45,22 @@ local BASE_RENDERING = {
 
 local BELT_VISUALIZER_COLOR = {r = 1, g = 1, b = 0, a = 0.58}
 local BELT_VISUALIZER_LANE_OFFSET = 15 / 64
+local BELT_VISUALIZER_WIDTH = 1
+local BELT_VISUALIZER_ARC_HALF_WIDTH = BELT_VISUALIZER_WIDTH / 64
+local UNDERGROUND_DASH_LENGTH = 3 / 16
+local UNDERGROUND_GAP_LENGTH = 0.5 - UNDERGROUND_DASH_LENGTH
 local PIPE_VISUALIZER_DEFAULT_COLOR = {r = 0.4, g = 0.4, b = 0.4, a = 0.72}
 local GHOST_COLOR = {r = 0.18, g = 0.82, b = 1, a = 0.62}
 local GHOST_DASH_LENGTH = 0.12
 local GHOST_GAP_LENGTH = 0.1
 local refresh_player_overlays
+
+local BELT_CURVE_CENTER_OFFSETS = {
+    [defines.direction.north] = {x = -0.5, y = -0.5},
+    [defines.direction.east] = {x = 0.5, y = -0.5},
+    [defines.direction.south] = {x = 0.5, y = 0.5},
+    [defines.direction.west] = {x = -0.5, y = 0.5}
+}
 
 local function init_storage()
     storage.enabled_players = storage.enabled_players or {}
@@ -146,6 +157,13 @@ local function perpendicular(vector)
     return {x = -vector.y, y = vector.x}
 end
 
+local function vector_offset(forward, side, forward_distance, side_distance)
+    return {
+        x = forward.x * forward_distance + side.x * side_distance,
+        y = forward.y * forward_distance + side.y * side_distance
+    }
+end
+
 local function normalize(vector)
     local length = math.sqrt(vector.x * vector.x + vector.y * vector.y)
 
@@ -168,6 +186,16 @@ local function render_options(player, entity)
         draw_on_ground = BASE_RENDERING.draw_on_ground,
         time_to_live = BASE_RENDERING.time_to_live
     }
+end
+
+local function entity_neighbours(entity)
+    local ok, neighbours = pcall(function()
+        return entity.neighbours
+    end)
+
+    if ok then
+        return neighbours
+    end
 end
 
 local function draw_arrowhead(objects, player, entity, tip, direction, size, color)
@@ -216,22 +244,88 @@ local function draw_belt_icon(objects, player, entity)
     local side = perpendicular(forward)
     local options = render_options(player, entity)
     local color = ghost_color(entity, BELT_VISUALIZER_COLOR)
+    local shape = "straight"
 
-    for _, lane_sign in pairs{-1, 1} do
+    if entity_footprint_type(entity) == "transport-belt" then
+        local ok, belt_shape = pcall(function()
+            return entity.belt_shape
+        end)
+
+        if ok and belt_shape then
+            shape = belt_shape
+        end
+    end
+
+    for lane = 1, 2 do
+        local lane_sign = lane == 1 and -1 or 1
         local lane_center = add_position(center, side, lane_sign * BELT_VISUALIZER_LANE_OFFSET)
 
-        push(objects, rendering.draw_line{
-            surface = options.surface,
-            from = add_position(lane_center, forward, -0.5),
-            to = add_position(lane_center, forward, 0.5),
-            color = color,
-            width = 2,
-            dash_length = options.is_ghost and GHOST_DASH_LENGTH or nil,
-            gap_length = options.is_ghost and GHOST_GAP_LENGTH or nil,
-            players = options.players,
-            draw_on_ground = options.draw_on_ground,
-            time_to_live = options.time_to_live
-        })
+        if shape == "left" or shape == "right" then
+            local clockwise = shape == "right"
+            local curve_direction = (entity.direction + (clockwise and defines.direction.east or 0)) % 16
+            local curve_center_offset = BELT_CURVE_CENTER_OFFSETS[curve_direction]
+            local curve_lane = clockwise and (lane % 2 + 1) or lane
+            local radius = curve_lane == 1
+                and (0.5 - BELT_VISUALIZER_LANE_OFFSET)
+                or (0.5 + BELT_VISUALIZER_LANE_OFFSET)
+
+            if curve_center_offset then
+                push(objects, rendering.draw_arc{
+                    surface = options.surface,
+                    target = add_position(center, curve_center_offset, 1),
+                    color = color,
+                    min_radius = radius - BELT_VISUALIZER_ARC_HALF_WIDTH,
+                    max_radius = radius + BELT_VISUALIZER_ARC_HALF_WIDTH,
+                    start_angle = math.rad(curve_direction * 45 / 2),
+                    angle = math.rad(90),
+                    players = options.players,
+                    draw_on_ground = options.draw_on_ground,
+                    time_to_live = options.time_to_live
+                })
+            end
+        else
+            push(objects, rendering.draw_line{
+                surface = options.surface,
+                from = add_position(lane_center, forward, -0.5),
+                to = add_position(lane_center, forward, 0.5),
+                color = color,
+                width = BELT_VISUALIZER_WIDTH,
+                dash_length = options.is_ghost and GHOST_DASH_LENGTH or nil,
+                gap_length = options.is_ghost and GHOST_GAP_LENGTH or nil,
+                players = options.players,
+                draw_on_ground = options.draw_on_ground,
+                time_to_live = options.time_to_live
+            })
+        end
+    end
+
+    if entity_footprint_type(entity) == "underground-belt" and not options.is_ghost and entity.belt_to_ground_type == "input" then
+        local neighbour = entity_neighbours(entity)
+
+        if neighbour and neighbour.valid then
+            for lane = 1, 2 do
+                local lane_sign = lane == 1 and -1 or 1
+
+                push(objects, rendering.draw_line{
+                    surface = options.surface,
+                    from = {
+                        entity = entity,
+                        offset = vector_offset(forward, side, 0.5 - UNDERGROUND_DASH_LENGTH / 2, lane_sign * BELT_VISUALIZER_LANE_OFFSET)
+                    },
+                    to = {
+                        entity = neighbour,
+                        offset = vector_offset(forward, side, -(0.5 - UNDERGROUND_DASH_LENGTH / 2), lane_sign * BELT_VISUALIZER_LANE_OFFSET)
+                    },
+                    color = color,
+                    width = BELT_VISUALIZER_WIDTH,
+                    dash_length = UNDERGROUND_DASH_LENGTH,
+                    gap_length = UNDERGROUND_GAP_LENGTH,
+                    players = options.players,
+                    draw_on_ground = options.draw_on_ground,
+                    time_to_live = options.time_to_live
+                })
+            end
+        end
     end
 end
 
@@ -291,6 +385,100 @@ local function pipe_connection_directions(entity)
     }
 end
 
+local function underground_pipe_neighbours(entity)
+    local neighbours = entity_neighbours(entity)
+
+    if type(neighbours) ~= "table" then
+        return {}
+    end
+
+    local center = entity_center(entity)
+    local forward = direction_vector(entity)
+    local side = perpendicular(forward)
+    local underground_neighbours = {}
+    local seen = {}
+
+    local function check_neighbour(neighbour)
+        local ok, valid = pcall(function()
+            return neighbour.valid
+        end)
+
+        if not ok or not valid or entity_footprint_type(neighbour) ~= "pipe-to-ground" then
+            return
+        end
+
+        local neighbour_center = entity_center(neighbour)
+        local delta = {x = neighbour_center.x - center.x, y = neighbour_center.y - center.y}
+        local forward_distance = delta.x * forward.x + delta.y * forward.y
+        local underground_distance = math.abs(forward_distance)
+        local side_distance = math.abs(delta.x * side.x + delta.y * side.y)
+        local neighbour_key = neighbour.unit_number or (neighbour_center.x .. "," .. neighbour_center.y)
+
+        if underground_distance > 0.5 and side_distance < 0.1 and not seen[neighbour_key] then
+            seen[neighbour_key] = true
+            underground_neighbours[#underground_neighbours + 1] = neighbour
+        end
+    end
+
+    for _, fluidbox_neighbours in pairs(neighbours) do
+        if type(fluidbox_neighbours) == "table" then
+            for _, neighbour in pairs(fluidbox_neighbours) do
+                check_neighbour(neighbour)
+            end
+        else
+            check_neighbour(fluidbox_neighbours)
+        end
+    end
+
+    return underground_neighbours
+end
+
+local function draw_underground_pipe_dash(objects, options, entity, color)
+    if options.is_ghost then
+        return
+    end
+
+    for _, neighbour in pairs(underground_pipe_neighbours(entity)) do
+        if neighbour.valid and (not entity.unit_number or not neighbour.unit_number or entity.unit_number < neighbour.unit_number) then
+            local center = entity_center(entity)
+            local neighbour_center = entity_center(neighbour)
+            local span_direction = normalize({
+                x = neighbour_center.x - center.x,
+                y = neighbour_center.y - center.y
+            })
+            local from_offset = vector_offset(span_direction, {x = 0, y = 0}, 0.48, 0)
+            local to_offset = vector_offset(span_direction, {x = 0, y = 0}, -0.48, 0)
+            local from = {entity = entity, offset = from_offset}
+            local to = {entity = neighbour, offset = to_offset}
+
+            push(objects, rendering.draw_line{
+                surface = options.surface,
+                from = from,
+                to = to,
+                color = {r = color.r, g = color.g, b = color.b, a = 0.22},
+                width = 7,
+                dash_length = UNDERGROUND_DASH_LENGTH,
+                gap_length = UNDERGROUND_GAP_LENGTH,
+                players = options.players,
+                draw_on_ground = options.draw_on_ground,
+                time_to_live = options.time_to_live
+            })
+            push(objects, rendering.draw_line{
+                surface = options.surface,
+                from = from,
+                to = to,
+                color = color,
+                width = 3,
+                dash_length = UNDERGROUND_DASH_LENGTH,
+                gap_length = UNDERGROUND_GAP_LENGTH,
+                players = options.players,
+                draw_on_ground = options.draw_on_ground,
+                time_to_live = options.time_to_live
+            })
+        end
+    end
+end
+
 local function draw_pipe_icon(objects, player, entity)
     local center = entity_center(entity)
     local options = render_options(player, entity)
@@ -298,6 +486,10 @@ local function draw_pipe_icon(objects, player, entity)
 
     for _, direction in pairs(pipe_connection_directions(entity)) do
         draw_pipe_segment(objects, options, center, direction, color)
+    end
+
+    if entity_footprint_type(entity) == "pipe-to-ground" then
+        draw_underground_pipe_dash(objects, options, entity, color)
     end
 
     push(objects, rendering.draw_circle{
@@ -531,6 +723,10 @@ script.on_event(TOGGLE_INPUT_NAME, function(event)
 end)
 
 script.on_event(defines.events.on_player_changed_position, function(event)
+    refresh_player_overlays(event.player_index)
+end)
+
+script.on_event(defines.events.on_built_entity, function(event)
     refresh_player_overlays(event.player_index)
 end)
 
