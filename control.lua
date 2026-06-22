@@ -1,6 +1,9 @@
 local SHORTCUT_NAME = "factory-footprints-toggle"
 local TOGGLE_INPUT_NAME = "factory-footprints-toggle-input"
 local REFRESH_TICKS = 30
+local TILE_SIZE_PIXELS = 32
+local VIEWPORT_MARGIN = 2
+local OCCLUSION_JOIN_GAP = 1.5
 
 local FOOTPRINT_ENTITY_TYPES = {
     ["assembling-machine"] = true,
@@ -22,6 +25,26 @@ local ICON_ENTITY_TYPES = {
     splitter = true,
     ["transport-belt"] = true,
     ["underground-belt"] = true
+}
+
+local SUPPORTED_ENTITY_TYPES = {
+    "assembling-machine",
+    "electric-pole",
+    "entity-ghost",
+    "furnace",
+    "inserter",
+    "lab",
+    "loader",
+    "loader-1x1",
+    "linked-belt",
+    "mining-drill",
+    "pipe",
+    "pipe-to-ground",
+    "reactor",
+    "rocket-silo",
+    "splitter",
+    "transport-belt",
+    "underground-belt"
 }
 
 local BELT_ENTITY_TYPES = {
@@ -102,6 +125,83 @@ end
 
 local function box_size(box)
     return math.max(box.right_bottom.x - box.left_top.x, box.right_bottom.y - box.left_top.y)
+end
+
+local function player_view_area(player)
+    local resolution = player.display_resolution
+    local zoom = math.max(player.zoom, 0.01)
+    local half_width = resolution.width / TILE_SIZE_PIXELS / zoom / 2 + VIEWPORT_MARGIN
+    local half_height = resolution.height / TILE_SIZE_PIXELS / zoom / 2 + VIEWPORT_MARGIN
+
+    return {
+        left_top = {
+            x = player.position.x - half_width,
+            y = player.position.y - half_height
+        },
+        right_bottom = {
+            x = player.position.x + half_width,
+            y = player.position.y + half_height
+        }
+    }
+end
+
+local function occlusion_area(entity)
+    local box = entity.bounding_box
+    local depth = math.ceil(box_size(box))
+
+    return {
+        left_top = {
+            x = box.left_top.x,
+            y = box.left_top.y - depth
+        },
+        right_bottom = {
+            x = box.right_bottom.x,
+            y = box.left_top.y
+        }
+    }
+end
+
+local function areas_are_close(first, second)
+    return first.left_top.x <= second.right_bottom.x + OCCLUSION_JOIN_GAP
+        and first.right_bottom.x + OCCLUSION_JOIN_GAP >= second.left_top.x
+        and first.left_top.y <= second.right_bottom.y + OCCLUSION_JOIN_GAP
+        and first.right_bottom.y + OCCLUSION_JOIN_GAP >= second.left_top.y
+end
+
+local function area_union(first, second)
+    return {
+        left_top = {
+            x = math.min(first.left_top.x, second.left_top.x),
+            y = math.min(first.left_top.y, second.left_top.y)
+        },
+        right_bottom = {
+            x = math.max(first.right_bottom.x, second.right_bottom.x),
+            y = math.max(first.right_bottom.y, second.right_bottom.y)
+        }
+    }
+end
+
+local function merge_nearby_areas(areas)
+    local merged = {}
+
+    for _, area in ipairs(areas) do
+        local combined = area
+        local index = 1
+
+        while index <= #merged do
+            if areas_are_close(combined, merged[index]) then
+                combined = area_union(combined, merged[index])
+                table.remove(merged, index)
+                index = 1
+            else
+                index = index + 1
+            end
+        end
+
+        merged[#merged + 1] = combined
+    end
+
+    return merged
 end
 
 local function entity_footprint_type(entity)
@@ -641,19 +741,52 @@ refresh_player_overlays = function(player_index)
 
     destroy_player_overlays(player_index)
 
-    local radius = settings.get_player_settings(player)["factory-footprints-radius"].value
-    local min_size = settings.get_player_settings(player)["factory-footprints-min-size"].value
-    local entities = player.surface.find_entities_filtered{
-        position = player.position,
-        radius = radius
+    local player_settings = settings.get_player_settings(player)
+    local min_size = player_settings["factory-footprints-min-size"].value
+    local visible_entities = player.surface.find_entities_filtered{
+        area = player_view_area(player),
+        type = SUPPORTED_ENTITY_TYPES
     }
+    local occluders = {}
+    local occlusion_areas = {}
 
-    local objects = {}
-
-    for _, entity in pairs(entities) do
+    for _, entity in ipairs(visible_entities) do
         if entity.valid then
+            local entity_type = entity_footprint_type(entity)
+
+            if FOOTPRINT_ENTITY_TYPES[entity_type] and box_size(entity.bounding_box) >= min_size then
+                occluders[#occluders + 1] = entity
+                occlusion_areas[#occlusion_areas + 1] = occlusion_area(entity)
+            end
+        end
+    end
+
+    local merged_areas = merge_nearby_areas(occlusion_areas)
+    local objects = {}
+    local rendered_entities = {}
+
+    local function draw_once(entity)
+        if entity.valid and not rendered_entities[entity] then
+            rendered_entities[entity] = true
             draw_entity_overlays(objects, player, entity, min_size)
         end
+    end
+
+    for _, area in ipairs(merged_areas) do
+        local entities = player.surface.find_entities_filtered{
+            area = area,
+            type = SUPPORTED_ENTITY_TYPES
+        }
+
+        for _, entity in ipairs(entities) do
+            draw_once(entity)
+        end
+    end
+
+    -- An occluder's footprint does not necessarily intersect its northward band,
+    -- so ensure every building that generated a band is outlined.
+    for _, entity in ipairs(occluders) do
+        draw_once(entity)
     end
 
     storage.player_render_objects[player_index] = objects
@@ -722,10 +855,6 @@ script.on_event(TOGGLE_INPUT_NAME, function(event)
     toggle_player_overlays(event.player_index)
 end)
 
-script.on_event(defines.events.on_player_changed_position, function(event)
-    refresh_player_overlays(event.player_index)
-end)
-
 script.on_event(defines.events.on_built_entity, function(event)
     refresh_player_overlays(event.player_index)
 end)
@@ -739,7 +868,7 @@ script.on_nth_tick(REFRESH_TICKS, function()
 end)
 
 script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
-    if event.setting ~= "factory-footprints-radius" and event.setting ~= "factory-footprints-min-size" then
+    if event.setting ~= "factory-footprints-min-size" then
         return
     end
 

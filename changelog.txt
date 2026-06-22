@@ -1,4 +1,16 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.1.2
+Date: 2026-06-22
+  Changes:
+    - Replaced configurable occlusion depth with the generating building's rounded footprint size.
+    - Throttled movement-driven overlay refreshes to the regular 30-tick refresh interval.
+---------------------------------------------------------------------------------------------------
+Version: 0.1.1
+Date: 2026-06-21
+  Changes:
+    - Replaced player-radius display logic with merged occlusion areas north of visible large buildings.
+    - Replaced the radius setting with a configurable minimum occlusion depth.
+---------------------------------------------------------------------------------------------------
 Version: 0.1.0
 Date: 2026-05-30
   Info:

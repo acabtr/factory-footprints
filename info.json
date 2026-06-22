@@ -1,9 +1,9 @@
 {
     "name": "factory-footprints",
-    "version": "0.1.0",
+    "version": "0.1.2",
     "title": "Factory Footprints",
     "author": "Factory Footprints contributors",
     "factorio_version": "2.0",
     "dependencies": ["base >= 2.0.0"],
-    "description": "Toggle local footprint outlines and logistics glyphs for nearby factory entities."
+    "description": "Toggle footprint outlines and logistics glyphs where large buildings can occlude factory entities."
 }

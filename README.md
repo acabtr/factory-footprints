@@ -1,7 +1,7 @@
 # Factory Footprints
 
-Factory Footprints is a Factorio 2.0 mod that draws local footprint outlines and
-logistics glyphs for nearby factory entities.
+Factory Footprints is a Factorio 2.0 mod that draws footprint outlines and
+logistics glyphs where large visible buildings may hide factory entities.
 
 ## Current Scope
 
@@ -9,7 +9,7 @@ logistics glyphs for nearby factory entities.
 - Toggleable player-local footprint outlines
 - Default `Ctrl + Shift + P` toggle key, rebindable in Factorio's Controls menu
 - Runtime footprint overlays for supported production buildings and their ghosts
-- Runtime glyphs for nearby belts, inserters, pipes, and power poles
+- Runtime glyphs for belts, inserters, pipes, and power poles in occluded areas
 - No entity replacement or prototype graphics changes
 
 ## Local Install
@@ -46,9 +46,12 @@ Run the screenshot scenario and copy its screenshot into `output/factorio/`:
 ## Design
 
 Factory Footprints draws player-local footprint outlines with Factorio's rendering
-API. It does not destroy, create, replace, or modify entities, so recipes,
+API. It finds large buildings in the current viewport, projects an area one
+building-size north of each, and merges nearby areas to avoid flickering across
+small gaps. It does not destroy, create, replace, or modify entities, so recipes,
 inventories, circuit state, and mod-owned entity state are left alone.
 
-The overlay marks each supported building or matching entity ghost footprint
-without trying to hide or alter the building sprite. Smaller logistics entities
-use compact runtime glyphs instead of footprint rectangles.
+The overlay marks each visible supported building or matching entity ghost
+footprint without trying to hide or alter the building sprite. Smaller logistics
+entities inside the merged occlusion areas use compact runtime glyphs instead of
+footprint rectangles.
