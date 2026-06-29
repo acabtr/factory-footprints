@@ -127,6 +127,10 @@ local function box_size(box)
     return math.max(box.right_bottom.x - box.left_top.x, box.right_bottom.y - box.left_top.y)
 end
 
+local function player_can_see_entity_sprites(player)
+    return player.render_mode ~= defines.render_mode.chart
+end
+
 local function player_view_area(player)
     local resolution = player.display_resolution
     local zoom = math.max(player.zoom, 0.01)
@@ -735,6 +739,11 @@ refresh_player_overlays = function(player_index)
 
     local player = game.get_player(player_index)
     if not player or not player.connected then
+        destroy_player_overlays(player_index)
+        return
+    end
+
+    if not player_can_see_entity_sprites(player) then
         destroy_player_overlays(player_index)
         return
     end
